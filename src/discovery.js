@@ -44,6 +44,11 @@ async function discoverAgents() {
     found.push('codex');
   }
 
+  if (commandExists('grok')) {
+    logger.success('✅ Grok Build CLI detected');
+    found.push('grok');
+  }
+
   return found;
 }
 

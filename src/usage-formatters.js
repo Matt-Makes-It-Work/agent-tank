@@ -5,6 +5,7 @@ const { formatPaceWarning } = require('./pace-evaluator');
 const CYCLE_DURATIONS = {
   session: 5 * 60 * 60,        // 5 hours = 18000 seconds
   sessionAgy: 24 * 60 * 60, // 24 hours = 86400 seconds
+  monthly: 30 * 24 * 60 * 60,
   weekly: 7 * 24 * 60 * 60,    // 7 days = 604800 seconds
   fiveHour: 5 * 60 * 60        // 5 hours = 18000 seconds
 };
@@ -58,7 +59,7 @@ function resetInfoItem(resetsIn, originalValue, cycleType, options = {}) {
   // Calculate elapsed time progress bar
   let timeProgressHtml = '';
   const resetsInSeconds = parseResetsInToSeconds(resetsIn);
-  const cycleDuration = cycleType ? CYCLE_DURATIONS[cycleType] : null;
+  const cycleDuration = options.cycleDurationSeconds ?? CYCLE_DURATIONS[cycleType];
 
   if (resetsInSeconds !== null && cycleDuration) {
     const elapsedSeconds = cycleDuration - resetsInSeconds;
@@ -192,6 +193,14 @@ function formatAgyUsage(usage, agentId = 'agy') {
   return html;
 }
 
+function formatGrokUsage(usage, agentId) {
+  const window = usage.weekly || usage.monthly;
+  if (!window) return '';
+  const { label, cycle, percentUsed, resetsIn, resetsAt, paceEval } = window;
+  return usageItem(label, percentUsed, '% used', { agentName: agentId, resetsIn, isZero: percentUsed === 0 }) +
+    resetInfoItem(resetsIn, resetsAt, cycle, { paceData: paceEval, cycleDurationSeconds: window.cycleDurationSeconds });
+}
+
 function formatCodexUsage(usage, agentId = 'codex') {
   let html = '';
   const models = [];
@@ -303,7 +312,7 @@ function formatUsage(agentName, usage, options = {}) {
     return '<p class="usage-item">No data available</p>';
   }
 
-  const formatters = { claude: formatClaudeUsage, agy: formatAgyUsage, codex: formatCodexUsage };
+  const formatters = { claude: formatClaudeUsage, agy: formatAgyUsage, codex: formatCodexUsage, grok: formatGrokUsage };
   const formatter = formatters[agentName];
   const html = formatter ? formatter(usage, options.agentId || agentName) : '';
 

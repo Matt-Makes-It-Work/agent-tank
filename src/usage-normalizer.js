@@ -17,11 +17,12 @@ const logger = require('./logger.js');
 const { detectContextWindow } = require('./context-window.js');
 
 /** Canonical window types. */
-const WINDOW_TYPES = Object.freeze(['session', 'five_hour', 'weekly']);
+const WINDOW_TYPES = Object.freeze(['session', 'five_hour', 'weekly', 'monthly']);
 
 /** Canonical provider family names, keyed by internal agent provider. */
 const PROVIDER_FAMILIES = Object.freeze({
   claude: 'claude',
+  grok: 'grok',
   codex: 'codex',
   agy: 'antigravity',
 });
@@ -34,7 +35,7 @@ const PROVIDER_FAMILIES = Object.freeze({
 
 /**
  * @typedef {Object} CanonicalWindow
- * @property {'session'|'five_hour'|'weekly'} type
+ * @property {'session'|'five_hour'|'weekly'|'monthly'} type
  * @property {string} label - Human-readable label
  * @property {string|null} model - Model (group) the window is specific to, e.g. "Fable";
  *   null when it covers all models. Disambiguates windows that share a `type`.
@@ -298,9 +299,14 @@ const CODEX_SECTIONS = [
   { key: 'weekly', type: 'weekly', label: 'Weekly limit' },
 ];
 
-function codexWindowsFor(source, model, context) {
+const GROK_SECTIONS = [
+  { key: 'weekly', type: 'weekly', label: 'Weekly' },
+  { key: 'monthly', type: 'monthly', label: 'Monthly' },
+];
+
+function limitWindowsFor(source, model, context, sections = CODEX_SECTIONS) {
   const windows = [];
-  for (const { key, type, label } of CODEX_SECTIONS) {
+  for (const { key, type, label } of sections) {
     const entry = source[key];
     // fiveHour is null on accounts that only expose a weekly window.
     if (!entry) continue;
@@ -321,12 +327,12 @@ function codexWindowsFor(source, model, context) {
 
 /** @returns {CanonicalWindow[]} Windows for raw Codex `usage` */
 function normalizeCodexWindows(usage, context) {
-  const windows = codexWindowsFor(usage, null, context);
+  const windows = limitWindowsFor(usage, null, context);
   // Per-model limits (e.g. "GPT-5.3-Codex-Spark") are separate windows.
   if (Array.isArray(usage.modelLimits)) {
     for (const modelLimit of usage.modelLimits) {
       if (!modelLimit) continue;
-      windows.push(...codexWindowsFor(modelLimit, modelLimit.name || 'Model', context));
+      windows.push(...limitWindowsFor(modelLimit, modelLimit.name || 'Model', context));
     }
   }
   return windows;
@@ -381,6 +387,7 @@ function normalizeContextWindow(agentStatus, overrides) {
 const NORMALIZERS = {
   claude: { windows: normalizeClaudeWindows, plan: claudePlan, credits: () => null },
   agy: { windows: normalizeAgyWindows, plan: agyPlan, credits: () => null },
+  grok: { windows: (usage, context) => limitWindowsFor(usage, null, context, GROK_SECTIONS), plan: codexPlan, credits: () => null },
   codex: { windows: normalizeCodexWindows, plan: codexPlan, credits: codexCredits },
 };
 
