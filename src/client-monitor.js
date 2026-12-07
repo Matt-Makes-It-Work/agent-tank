@@ -206,7 +206,7 @@ const monitorScript = `
     // Check and send notification if metric hits 90%
     function checkAndNotify() {
       if (!trackedMetric) return;
-      const { metricId, percent, agent, label, resetsAt } = trackedMetric;
+      const { metricId, percent, agent, resetsAt } = trackedMetric;
       const atThreshold = percent >= 90;
       if (metricId.startsWith('grok:')) {
         const key = 'notificationWindow:' + agent;
@@ -224,22 +224,27 @@ const monitorScript = `
           if (sent) localStorage.removeItem(key);
           return;
         }
-        localStorage.setItem(key, prefix + (resetsAt || ''));
-      } else {
-        if (notificationSent || !atThreshold) return;
-        notificationSent = true;
-        localStorage.setItem('notificationSent', 'true');
+        if (sendBrowserNotification(trackedMetric)) {
+          localStorage.setItem(key, prefix + (resetsAt || ''));
+        }
+        return;
       }
 
-      // Send browser notification
-      if ('Notification' in window && Notification.permission === 'granted') {
-        const agentName = agent === 'agy' ? 'Antigravity' : agent.charAt(0).toUpperCase() + agent.slice(1);
-        new Notification('Agent Tank Warning', {
-          body: \`\${agentName} \${label} is at \${percent}% usage!\`,
-          icon: '/favicon.ico',
-          tag: 'agent-tank-warning'
-        });
-      }
+      if (notificationSent || !atThreshold) return;
+      notificationSent = true;
+      localStorage.setItem('notificationSent', 'true');
+      sendBrowserNotification(trackedMetric);
+    }
+
+    function sendBrowserNotification({ agent, label, percent }) {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+      const agentName = agent === 'agy' ? 'Antigravity' : agent.charAt(0).toUpperCase() + agent.slice(1);
+      new Notification('Agent Tank Warning', {
+        body: \`\${agentName} \${label} is at \${percent}% usage!\`,
+        icon: '/favicon.ico',
+        tag: 'agent-tank-warning'
+      });
+      return true;
     }
 
     // Initialize monitor on page load

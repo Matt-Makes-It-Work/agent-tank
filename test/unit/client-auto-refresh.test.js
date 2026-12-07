@@ -295,7 +295,7 @@ describe('dashboard auto-refresh polling', () => {
     expect(dashboard.trackedMetric).toMatchObject({ metricId: 'following-session', percent: 85 });
   });
 
-  function openWeeklyGrokDashboard(percentUsed) {
+  function openWeeklyGrokDashboard(percentUsed, permission = 'granted') {
     const id = 'grok-work';
     const agent = tank.createAgent({ provider: 'grok', id });
     agent.usage = { weekly: { label: 'Weekly', cycle: 'weekly', percentUsed, resetsIn: '4d' } };
@@ -311,7 +311,7 @@ describe('dashboard auto-refresh polling', () => {
     card.querySelector = selector => selector === '.usage' ? usage : null;
     const dashboard = loadDashboard(handler, [card]);
     const storage = new Map();
-    const Notification = Object.assign(jest.fn(), { permission: 'granted' });
+    const Notification = Object.assign(jest.fn(), { permission, requestPermission: jest.fn() });
     Object.assign(dashboard, {
       Notification, window: { Notification }, generateDefaultFavicon() {}, generateProgressFavicon() {},
       localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
@@ -319,6 +319,31 @@ describe('dashboard auto-refresh polling', () => {
     vm.runInContext(monitorScript, dashboard);
     return { id, agent, dashboard, storage, usage, Notification };
   }
+
+  it('alerts once when permission is granted during the same above-threshold Grok window', async () => {
+    const { agent, dashboard, Notification } = openWeeklyGrokDashboard(95, 'default');
+    agent.usage.weekly.resetsAt = '2027-01-08T00:00:00.000Z';
+    await dashboard.performAutoRefresh();
+    expect(Notification.requestPermission).toHaveBeenCalledTimes(1);
+    expect(Notification).not.toHaveBeenCalled();
+
+    Notification.permission = 'granted';
+    await dashboard.performAutoRefresh();
+    await dashboard.performAutoRefresh();
+    expect(Notification).toHaveBeenCalledTimes(1);
+    expect(Notification.mock.calls[0][1].body).toContain('Weekly is at 95%');
+  });
+
+  it('retries a Grok alert when the browser fails to create the notification', async () => {
+    const { dashboard, Notification } = openWeeklyGrokDashboard(95);
+    Notification.mockImplementationOnce(() => { throw new Error('Notification unavailable'); });
+    await dashboard.performAutoRefresh();
+    expect(Notification).toHaveBeenCalledTimes(1);
+
+    await dashboard.performAutoRefresh();
+    await dashboard.performAutoRefresh();
+    expect(Notification).toHaveBeenCalledTimes(2);
+  });
 
   it('alerts once for each automatically tracked Grok window', async () => {
     tank.agents.clear();
