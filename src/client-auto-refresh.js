@@ -192,7 +192,11 @@ ${metricExtractors}
             const previousId = usage?.querySelector('.trackable')?.dataset.metricId;
             if (usage && metrics.length && metrics[0].metricId !== previousId) {
               usage.innerHTML = formatGrokUsage(agentData.usage, agentName);
-              if (pinnedMetric && pinnedMetric.metricId === previousId) clearPinning();
+              if (pinnedMetric && pinnedMetric.metricId === previousId) {
+                clearPinning();
+              } else if (!pinnedMetric && trackedMetric && trackedMetric.metricId === previousId) {
+                clearNotificationState();
+              }
             }
           } else if (provider === 'codex') {
             metrics = extractCodexMetrics(agentData.usage, agentName);

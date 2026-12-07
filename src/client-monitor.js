@@ -166,6 +166,10 @@ const monitorScript = `
       }
       pinnedMetric = null;
       localStorage.removeItem('pinnedMetric');
+      clearNotificationState();
+    }
+
+    function clearNotificationState() {
       notificationSent = false;
       localStorage.removeItem('notificationSent');
     }
