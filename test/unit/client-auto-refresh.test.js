@@ -125,6 +125,46 @@ describe('dashboard auto-refresh polling', () => {
     ]);
   });
 
+  it('tracks fractional Grok usage on load, manual pin and reload before polling', () => {
+    const buttons = ['42.1', '42.9'].map((percent, index) => {
+      const agent = ['work', 'personal'][index];
+      return {
+        dataset: { agent, metricId: `grok:${agent}:weekly`, percent, label: 'Weekly' },
+        classList: fakeClassList(),
+        closest: () => null,
+      };
+    });
+    const storage = new Map();
+    function openDashboard() {
+      const dashboard = loadDashboard(handler, [], [], {
+        querySelectorAll: selector => selector === '.track-btn' ? buttons : [],
+        querySelector: selector => buttons.find(btn => selector === `.track-btn[data-metric-id="${btn.dataset.metricId}"]`),
+      });
+      dashboard.localStorage = {
+        getItem: key => storage.get(key),
+        setItem: (key, value) => storage.set(key, value),
+        removeItem: key => storage.delete(key),
+      };
+      Object.assign(dashboard, { window: {}, generateProgressFavicon: jest.fn() });
+      vm.runInContext(monitorScript, dashboard);
+      return dashboard;
+    }
+
+    const dashboard = openDashboard();
+    expect(dashboard.trackedMetric).toMatchObject({ agent: 'personal', percent: 42.9 });
+    expect(dashboard.document.title).toBe('42.9% Personal | Agent Tank');
+
+    dashboard.toggleTracking(buttons[0]);
+    expect(JSON.parse(storage.get('pinnedMetric'))).toMatchObject({ agent: 'work', percent: 42.1 });
+    expect(dashboard.document.title).toBe('42.1% Work | Agent Tank');
+
+    buttons[0].dataset.percent = '42.3';
+    const restored = openDashboard();
+    expect(restored.trackedMetric).toMatchObject({ agent: 'work', percent: 42.3 });
+    expect(restored.document.title).toBe('42.3% Work | Agent Tank');
+    expect(restored.generateProgressFavicon).toHaveBeenCalledWith(42.3, buttons[0].dataset.color);
+  });
+
   it('refreshes and pins weekly Grok and default-model Codex rows independently', async () => {
     const entries = [['grok', 'work-default', 62], ['codex', 'work', 31]];
     const rows = entries.map(([provider, id, percent]) => {

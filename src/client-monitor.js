@@ -12,7 +12,7 @@ const monitorScript = `
       let highestPercent = -1;
 
       allTrackBtns.forEach(btn => {
-        const percent = parseInt(btn.dataset.percent, 10);
+        const percent = Number.parseFloat(btn.dataset.percent);
         if (percent > highestPercent) {
           highestPercent = percent;
           highestMetric = {
@@ -70,7 +70,7 @@ const monitorScript = `
             trackRow.classList.add('tracking');
           }
           // Update pinnedMetric with fresh data from the page
-          pinnedMetric.percent = parseInt(trackBtn.dataset.percent, 10);
+          pinnedMetric.percent = Number.parseFloat(trackBtn.dataset.percent);
           pinnedMetric.color = trackBtn.dataset.color;
           pinnedMetric.resetsIn = trackBtn.dataset.resetsIn;
           trackedMetric = pinnedMetric;
@@ -136,7 +136,7 @@ const monitorScript = `
         metricId: metricId,
         agent: btn.dataset.agent,
         label: btn.dataset.label,
-        percent: parseInt(btn.dataset.percent, 10),
+        percent: Number.parseFloat(btn.dataset.percent),
         color: btn.dataset.color,
         resetsIn: btn.dataset.resetsIn
       };
