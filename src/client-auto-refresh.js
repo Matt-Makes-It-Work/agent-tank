@@ -163,6 +163,8 @@ ${metricExtractors}
             metrics = extractClaudeMetrics(agentData.usage, agentName);
           } else if (provider === 'agy') {
             metrics = extractAgyMetrics(agentData.usage, agentName);
+          } else if (provider === 'grok') {
+            metrics = extractGrokMetrics(agentData.usage, agentName);
           } else if (provider === 'codex') {
             metrics = extractCodexMetrics(agentData.usage, agentName);
           }

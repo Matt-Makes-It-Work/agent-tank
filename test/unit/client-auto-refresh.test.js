@@ -11,6 +11,7 @@ jest.mock('node-pty', () => ({
 }));
 
 const vm = require('vm');
+const { formatUsage } = require('../../src/usage-formatters');
 const { AgentTank } = require('../../src/index.js');
 const { createRequestHandler } = require('../../src/server.js');
 const { autoRefreshScript } = require('../../src/client-auto-refresh.js');
@@ -41,7 +42,7 @@ async function fetchFromHandler(handler, url) {
   return { ok: res.statusCode === 200, status: res.statusCode, json: async () => JSON.parse(res.body) };
 }
 
-function loadDashboard(handler, cards, extras = []) {
+function loadDashboard(handler, cards, extras = [], documentOverrides = {}) {
   const context = {
     console: { log: () => {}, warn: () => {}, error: jest.fn() },
     // Disable the timer-driven loop; tests call performAutoRefresh directly.
@@ -55,6 +56,7 @@ function loadDashboard(handler, cards, extras = []) {
         if (selector === '.usage-extras') return extras;
         return [];
       },
+      ...documentOverrides,
     },
     localStorage: { setItem: () => {} },
     autoRefreshConfig: { enabled: false, interval: 0 },
@@ -72,7 +74,11 @@ function loadDashboard(handler, cards, extras = []) {
   vm.createContext(context);
   vm.runInContext(autoRefreshScript, context);
   context.updatedMetrics = [];
-  context.updateMetricDOM = (metric) => context.updatedMetrics.push(metric);
+  const updateMetricDOM = context.updateMetricDOM;
+  context.updateMetricDOM = metric => {
+    context.updatedMetrics.push(metric);
+    updateMetricDOM(metric);
+  };
   return context;
 }
 
@@ -115,6 +121,34 @@ describe('dashboard auto-refresh polling', () => {
       ['work-session', 'work', 64],
       ['personal-session', 'personal', 12],
     ]);
+  });
+
+  it.each(['Weekly', 'Monthly'])('refreshes an aliased Grok %s row and its pinned metric', async label => {
+    const id = 'grok-work';
+    const cycle = label.toLowerCase();
+    const agent = tank.createAgent({ provider: 'grok', id, alias: 'Work Grok' });
+    agent.usage = { [cycle]: { label, cycle, percentUsed: 42 } };
+    tank.agents.set(id, agent);
+
+    const html = formatUsage('grok', agent.usage, { agentId: id });
+    const metricId = html.match(/data-metric-id="([^"]+)"/)[1];
+    const percent = { textContent: html.match(/class="usage-percent">(\d+)</)[1] };
+    expect(percent.textContent).toBe('42');
+    const row = {
+      dataset: {}, classList: fakeClassList(), closest: () => null,
+      querySelector: selector => selector === '.usage-percent' ? percent : null,
+    };
+    const dashboard = loadDashboard(handler, [fakeCard(id)], [], {
+      querySelector: selector => selector === `.usage-item[data-metric-id="${metricId}"]` ? row : null,
+    });
+    dashboard.pinnedMetric = { metricId, percent: 42 };
+
+    agent.usage[cycle].percentUsed = 60;
+    await dashboard.performAutoRefresh();
+
+    expect(dashboard.console.error).not.toHaveBeenCalled();
+    expect(percent.textContent).toBe(60);
+    expect(dashboard.trackedMetric).toMatchObject({ metricId: `${id}-${cycle}`, percent: 60 });
   });
 
   it('applies each account\'s state to its own agent card', async () => {

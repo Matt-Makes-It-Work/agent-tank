@@ -95,6 +95,17 @@ const metricExtractors = `
       return metrics;
     }
 
+    function extractGrokMetrics(usage, agentId) {
+      const window = usage.weekly || usage.monthly;
+      if (!window) return [];
+      const { label, percentUsed, cycle, resetsIn, resetsAt } = window;
+      return [{
+        metricId: \`\${agentId}-\${label.toLowerCase().replace(/[^a-z0-9]/g, '-')}\`,
+        agent: agentId, label, cycle, percent: percentUsed,
+        resetsIn: resetsIn || '', resetsAt: resetsAt || ''
+      }];
+    }
+
     // Extract metrics from Codex usage data
     function extractCodexMetrics(usage, agentId = 'codex') {
       const metrics = [];
