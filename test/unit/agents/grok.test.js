@@ -1,4 +1,6 @@
 const fs = require('node:fs/promises');
+const http = require('node:http');
+const { once } = require('node:events');
 const os = require('node:os');
 const path = require('node:path');
 const { GrokAgent } = require('../../../src/agents/grok');
@@ -7,6 +9,7 @@ const { extractUsageMetrics } = require('../../../src/snapshot-metrics');
 const { formatUsage } = require('../../../src/usage-formatters');
 const { attachPaceEvaluation } = require('../../../src/pace-attachment');
 
+const nativeFetch = global.fetch;
 const scope = 'https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828';
 const other = 'https://auth.x.ai::other';
 const legacy = 'https://accounts.x.ai/sign-in';
@@ -83,6 +86,29 @@ test.each([401, 403, 503])('reports HTTP %i without exposing secrets', async sta
   expect(agent.error).toContain(`HTTP ${status}`);
   if (status < 500) expect(agent.error).toContain('grok login');
   expect(agent.error).not.toMatch(/private-/);
+});
+
+test('reports HTTP 302 without requesting the redirect destination', async () => {
+  const paths = [];
+  const server = http.createServer((req, res) => {
+    paths.push(req.url);
+    if (req.url === '/billing') res.writeHead(302, { Location: '/destination' });
+    res.end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const billingUrl = `http://127.0.0.1:${server.address().port}/billing`;
+    request.mockImplementation((_url, options) => nativeFetch(billingUrl, options));
+    await agent.refresh();
+    expect(agent.error).toBe('Grok billing request failed (HTTP 302).');
+    expect(paths).toEqual(['/billing']);
+  } finally {
+    const closed = once(server, 'close');
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  }
 });
 
 test('sanitizes network errors', async () => {

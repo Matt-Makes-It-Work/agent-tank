@@ -80,7 +80,7 @@ class GrokAgent extends BaseAgent {
     let response;
     try {
       response = await fetch(BILLING_URL, {
-        method: 'GET', redirect: 'error', signal: AbortSignal.timeout(this.getTimeout()),
+        method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(this.getTimeout()),
         headers: {
           Authorization: `Bearer ${entry.key}`, 'X-XAI-Token-Auth': 'xai-grok-cli',
           'x-userid': entry.user_id, 'x-grok-client-version': '1.0.92',
