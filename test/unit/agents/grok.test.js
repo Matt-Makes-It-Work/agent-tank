@@ -61,6 +61,20 @@ test.each([
   expect(JSON.stringify(agent.usage)).not.toMatch(/private-/);
 });
 
+test('keeps weekly usage without a reset or pace when only the monthly deadline is available', async () => {
+  respond({
+    currentPeriod: { type: 'USAGE_PERIOD_TYPE_WEEKLY' },
+    creditUsagePercent: 42.5,
+    billingPeriodEnd: new Date(Date.now() + 20 * 86400000).toISOString(),
+  });
+  await agent.refresh();
+  attachPaceEvaluation('grok', agent.usage);
+  expect(agent.usage.weekly).toMatchObject({
+    percentUsed: 42.5, resetsAt: null, resetsIn: null, resetsInSeconds: null,
+  });
+  expect(agent.usage.weekly).not.toHaveProperty('paceEval');
+});
+
 test('preserves cached weekly usage when only a monthly limit is available', async () => {
   const currentPeriod = { type: 'USAGE_PERIOD_TYPE_WEEKLY', end };
   respond({ currentPeriod, creditUsagePercent: 42 });

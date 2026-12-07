@@ -52,7 +52,7 @@ function billingWindow(config) {
     }
     percent = used / limit * 100;
   }
-  const reset = config.currentPeriod?.end ?? config.billingPeriodEnd;
+  const reset = config.currentPeriod?.end ?? (cycle === 'monthly' ? config.billingPeriodEnd : null);
   const resetMs = typeof reset === 'string' ? Date.parse(reset) : NaN;
   const startMs = Date.parse(config.currentPeriod?.start);
   const cycleDurationSeconds = (resetMs - startMs) / 1000;
