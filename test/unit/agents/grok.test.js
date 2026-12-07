@@ -61,6 +61,19 @@ test.each([
   expect(JSON.stringify(agent.usage)).not.toMatch(/private-/);
 });
 
+test('preserves cached weekly usage when only a monthly limit is available', async () => {
+  const currentPeriod = { type: 'USAGE_PERIOD_TYPE_WEEKLY', end };
+  respond({ currentPeriod, creditUsagePercent: 42 });
+  await agent.refresh();
+  const cached = agent.usage;
+  expect(cached.weekly.percentUsed).toBe(42);
+
+  respond({ currentPeriod, used: { val: 25 }, monthlyLimit: { val: 100 } });
+  await agent.refresh();
+  expect(agent.error).toBe('Missing Grok billing usage percentage.');
+  expect(agent.usage).toBe(cached);
+});
+
 test.each([other, legacy])('finds valid credentials in %s', async fallback => {
   await writeAuth({ [scope]: { key: ' ' }, [fallback]: entry });
   respond({ creditUsagePercent: 0, currentPeriod: { type: 'USAGE_PERIOD_TYPE_MONTHLY' } });

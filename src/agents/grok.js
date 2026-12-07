@@ -47,7 +47,7 @@ function billingWindow(config) {
   if (!Number.isFinite(percent)) {
     const limit = config.monthlyLimit?.val;
     const used = config.used?.val;
-    if (!Number.isFinite(used) || !Number.isFinite(limit) || limit <= 0) {
+    if (cycle !== 'monthly' || !Number.isFinite(used) || !Number.isFinite(limit) || limit <= 0) {
       throw new Error('Missing Grok billing usage percentage.');
     }
     percent = used / limit * 100;
