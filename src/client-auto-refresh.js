@@ -2,7 +2,8 @@
 // This module exports a string containing the XHR-based auto-refresh code
 
 const { colorHelpers, timeHelpers, metricExtractors } = require('./client-auto-refresh-helpers');
-const { renderUsageExtras } = require('./usage-formatters');
+const { formatPaceWarning, formatEtaString } = require('./pace-evaluator');
+const { resetInfoItem, renderUsageExtras } = require('./usage-formatters');
 
 const autoRefreshScript = `
     // ===== Auto-Refresh System (XHR-based) =====
@@ -13,6 +14,9 @@ ${timeHelpers}
 ${metricExtractors}
 
     // Shared with the server-side card renderer (src/usage-formatters.js)
+    ${formatEtaString.toString()}
+    ${formatPaceWarning.toString()}
+    ${resetInfoItem.toString()}
     ${renderUsageExtras.toString()}
 
     // Redraw a card's context-window and credits rows
@@ -100,6 +104,10 @@ ${metricExtractors}
       const modelContainer = usageItem ? usageItem.closest('.model-container') : null;
       if (modelContainer) {
         const resetWrapper = modelContainer.querySelector('.reset-info-wrapper');
+        if (resetWrapper && metric.resetOptions) {
+          resetWrapper.outerHTML = resetInfoItem(resetsIn, metric.resetsAt, cycle, metric.resetOptions);
+          return;
+        }
         if (resetWrapper) {
           if (!resetsIn) {
             // Hide reset info only when the backend provides no reset time

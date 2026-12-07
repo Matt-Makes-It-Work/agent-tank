@@ -123,19 +123,30 @@ describe('dashboard auto-refresh polling', () => {
     ]);
   });
 
-  it.each(['Weekly', 'Monthly'])('refreshes an aliased Grok %s row and its pinned metric', async label => {
+  const day = 24 * 60 * 60;
+  it.each([
+    { label: 'Weekly', days: 7 },
+    { label: 'Monthly', days: 31, cycleDurationSeconds: 31 * day },
+    { label: 'Monthly', days: 30 },
+  ])('refreshes the aliased Grok $label row for a $days-day cycle', async ({ label, days, cycleDurationSeconds }) => {
     const id = 'grok-work';
     const cycle = label.toLowerCase();
     const agent = tank.createAgent({ provider: 'grok', id, alias: 'Work Grok' });
-    agent.usage = { [cycle]: { label, cycle, percentUsed: 42 } };
+    agent.usage = { [cycle]: { label, cycle, percentUsed: 42, resetsIn: '4d' } };
     tank.agents.set(id, agent);
 
     const html = formatUsage('grok', agent.usage, { agentId: id });
     const metricId = html.match(/data-metric-id="([^"]+)"/)[1];
     const percent = { textContent: html.match(/class="usage-percent">(\d+)</)[1] };
     expect(percent.textContent).toBe('42');
+    const [, resetHtml] = html.trim().match(/^<div class="model-container">\s*<div class="usage-item.*?(<div class="reset-info-wrapper".*<\/div>)\s*<\/div>$/s);
+    const resetWrapper = { outerHTML: resetHtml };
+    expect(resetHtml).toContain('>4d</span>');
+    expect(resetHtml).toContain('class="time-progress-fill"');
+    const container = { querySelector: selector => selector === '.reset-info-wrapper' ? resetWrapper : null };
     const row = {
-      dataset: {}, classList: fakeClassList(), closest: () => null,
+      dataset: {}, classList: fakeClassList(),
+      closest: selector => selector === '.model-container' ? container : null,
       querySelector: selector => selector === '.usage-percent' ? percent : null,
     };
     const dashboard = loadDashboard(handler, [fakeCard(id)], [], {
@@ -143,12 +154,28 @@ describe('dashboard auto-refresh polling', () => {
     });
     dashboard.pinnedMetric = { metricId, percent: 42 };
 
-    agent.usage[cycle].percentUsed = 60;
+    const resetsAt = '2030-08-01T00:00:00Z';
+    Object.assign(agent.usage[cycle], { percentUsed: 60, resetsIn: '2d', resetsAt, cycleDurationSeconds });
     await dashboard.performAutoRefresh();
 
     expect(dashboard.console.error).not.toHaveBeenCalled();
     expect(percent.textContent).toBe(60);
-    expect(dashboard.trackedMetric).toMatchObject({ metricId: `${id}-${cycle}`, percent: 60 });
+    expect(dashboard.trackedMetric).toMatchObject({ metricId: `${id}-${cycle}`, percent: 60, resetsIn: '2d' });
+    expect(resetWrapper.outerHTML).toContain('>2d</span>');
+    expect(resetWrapper.outerHTML).toContain(`title="${resetsAt}"`);
+    const barWidth = () => Number(resetWrapper.outerHTML.match(/class="time-progress-fill" style="width: ([\d.]+)%/)[1]);
+    expect(barWidth()).toBeCloseTo(100 * (days - 2) / days);
+
+    agent.usage[cycle].resetsIn = null;
+    await dashboard.performAutoRefresh();
+    expect(resetWrapper.outerHTML).toContain('class="reset-info-wrapper" style="display:none"');
+    expect(resetWrapper.outerHTML).not.toContain('time-progress-fill');
+
+    agent.usage[cycle].resetsIn = '1d';
+    await dashboard.performAutoRefresh();
+    expect(resetWrapper.outerHTML).toContain('class="reset-info-wrapper">');
+    expect(resetWrapper.outerHTML).toContain('>1d</span>');
+    expect(barWidth()).toBeCloseTo(100 * (days - 1) / days);
   });
 
   it('applies each account\'s state to its own agent card', async () => {

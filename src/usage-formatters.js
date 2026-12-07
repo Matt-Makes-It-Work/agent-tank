@@ -197,8 +197,10 @@ function formatGrokUsage(usage, agentId) {
   const window = usage.weekly || usage.monthly;
   if (!window) return '';
   const { label, cycle, percentUsed, resetsIn, resetsAt, paceEval } = window;
-  return usageItem(label, percentUsed, '% used', { agentName: agentId, resetsIn, isZero: percentUsed === 0 }) +
-    resetInfoItem(resetsIn, resetsAt, cycle, { paceData: paceEval, cycleDurationSeconds: window.cycleDurationSeconds });
+  return '<div class="model-container">' +
+    usageItem(label, percentUsed, '% used', { agentName: agentId, resetsIn, isZero: percentUsed === 0 }) +
+    resetInfoItem(resetsIn, resetsAt, cycle, { paceData: paceEval, cycleDurationSeconds: window.cycleDurationSeconds }) +
+    '</div>';
 }
 
 function formatCodexUsage(usage, agentId = 'codex') {
