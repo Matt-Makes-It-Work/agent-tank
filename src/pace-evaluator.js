@@ -132,7 +132,7 @@ function evaluatePace(options) {
     return {
       expectedPercent: 0,
       isBurningFast: usagePercent > 0,
-      etaSeconds: usagePercent > 0 ? 0 : null, // Already burning if any usage at start
+      etaSeconds: usagePercent >= 100 ? 0 : null,
       paceRatio: usagePercent > 0 ? Infinity : 0,
       elapsedPercent: 0,
       deltaPercent: usagePercent

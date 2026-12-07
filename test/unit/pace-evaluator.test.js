@@ -641,7 +641,17 @@ describe('PaceEvaluator', () => {
         expect(result.elapsedPercent).toBe(0);
         expect(result.isBurningFast).toBe(true);
         expect(result.paceRatio).toBe(Infinity);
-        expect(result.etaSeconds).toBe(0); // Already burning if any usage at start
+        expect(result.etaSeconds).toBeNull();
+      });
+
+      it('returns a zero ETA for exhausted usage at the start of a cycle', () => {
+        const result = evaluatePace({
+          usagePercent: 100,
+          resetsInSeconds: 3600,
+          cycleDurationSeconds: 3600
+        });
+
+        expect(result.etaSeconds).toBe(0);
       });
 
       it('handles zero usage at start of cycle', () => {

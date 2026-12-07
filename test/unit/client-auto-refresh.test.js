@@ -186,7 +186,9 @@ describe('dashboard auto-refresh polling', () => {
     agent.usage = { weekly: { label: 'Weekly', cycle: 'weekly', percentUsed: 20, resetsIn: '8d', resetsInSeconds: 8 * day } };
     attachPaceEvaluation('grok', agent.usage);
     expect(agent.usage.weekly.paceEval.paceRatio).toBe(Infinity);
-    expect(formatUsage('grok', agent.usage)).toContain('>Fast pace</span>');
+    const initialHtml = formatUsage('grok', agent.usage);
+    expect(initialHtml).toContain('>Fast pace</span>');
+    expect(initialHtml).not.toMatch(/runs out in/i);
     tank.agents.set(id, agent);
     addClaudeAccount('following', 'Following', 85);
 
@@ -203,6 +205,7 @@ describe('dashboard auto-refresh polling', () => {
 
     expect(dashboard.console.error).not.toHaveBeenCalled();
     expect(wrapper.outerHTML).toContain('>Fast pace</span>');
+    expect(wrapper.outerHTML).not.toMatch(/runs out in/i);
     expect(wrapper.outerHTML).toContain('>8d<div');
     expect(following.classList.contains('ok')).toBe(true);
     expect(dashboard.trackedMetric).toMatchObject({ metricId: 'following-session', percent: 85 });
