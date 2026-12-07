@@ -56,9 +56,15 @@ const monitorScript = `
       // Determine which metric to track
       if (pinnedMetric) {
         // Manual mode: check if pinned metric still exists
+        // Restore a pin saved before Grok billing windows had namespaced IDs.
+        const cycle = ['weekly', 'monthly'].find(c => pinnedMetric.metricId === pinnedMetric.agent + '-' + c);
+        if (cycle) {
+          const id = grokMetricId(pinnedMetric.agent, cycle);
+          if (document.querySelector(\`.track-btn[data-metric-id="\${id}"]\`)) pinnedMetric.metricId = id;
+        }
         const trackBtn = document.querySelector(\`.track-btn[data-metric-id="\${pinnedMetric.metricId}"]\`);
         const trackRow = document.querySelector(\`.usage-item[data-metric-id="\${pinnedMetric.metricId}"]\`);
-        if (trackBtn) {
+        if (trackBtn && trackBtn.dataset.agent === pinnedMetric.agent) {
           trackBtn.classList.add('tracking');
           if (trackRow) {
             trackRow.classList.add('tracking');

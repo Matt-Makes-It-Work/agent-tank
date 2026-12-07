@@ -96,7 +96,7 @@ const metricExtractors = `
       if (!window) return [];
       const { label, percentUsed, cycle, resetsIn, resetsAt } = window;
       return [{
-        metricId: \`\${agentId}-\${label.toLowerCase().replace(/[^a-z0-9]/g, '-')}\`,
+        metricId: grokMetricId(agentId, cycle),
         agent: agentId, label, cycle, percent: percentUsed,
         resetOptions: { cycleDurationSeconds: window.cycleDurationSeconds, paceData: window.paceEval },
         resetsIn: resetsIn || '', resetsAt: resetsAt || ''

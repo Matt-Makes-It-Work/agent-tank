@@ -4,7 +4,7 @@
 const { colorHelpers, timeHelpers, metricExtractors } = require('./client-auto-refresh-helpers');
 const { formatPaceWarning, formatEtaString } = require('./pace-evaluator');
 const { trackIcon } = require('./icons');
-const { getColorClass, getStatusDotClass, usageItem, formatGrokUsage, resetInfoItem, renderUsageExtras } = require('./usage-formatters');
+const { getColorClass, getStatusDotClass, usageItem, grokMetricId, formatGrokUsage, resetInfoItem, renderUsageExtras } = require('./usage-formatters');
 
 const autoRefreshScript = `
     // ===== Auto-Refresh System (XHR-based) =====
@@ -21,6 +21,7 @@ ${metricExtractors}
     ${getColorClass.toString()}
     ${getStatusDotClass.toString()}
     ${usageItem.toString()}
+    ${grokMetricId.toString()}
     ${formatGrokUsage.toString()}
     ${resetInfoItem.toString()}
     ${renderUsageExtras.toString()}

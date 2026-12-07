@@ -125,6 +125,50 @@ describe('dashboard auto-refresh polling', () => {
     ]);
   });
 
+  it('refreshes and pins weekly Grok and default-model Codex rows independently', async () => {
+    const entries = [['grok', 'work-default', 62], ['codex', 'work', 31]];
+    const rows = entries.map(([provider, id, percent]) => {
+      const agent = tank.createAgent({ provider, id });
+      agent.usage = { weekly: { label: 'Weekly', cycle: 'weekly', percentUsed: 10 } };
+      tank.agents.set(id, agent);
+      const html = formatUsage(provider, agent.usage, { agentId: id });
+      const [rowId, buttonId] = [...html.matchAll(/data-metric-id="([^"]+)"/g)].map(match => match[1]);
+      const display = { textContent: 10 };
+      const row = {
+        dataset: { metricId: rowId }, classList: fakeClassList(), closest: () => null,
+        querySelector: selector => selector === '.usage-percent' ? display : null,
+      };
+      const button = {
+        dataset: { metricId: buttonId, agent: id, percent: 10 }, classList: fakeClassList(), closest: () => row,
+      };
+      agent.usage.weekly.percentUsed = percent;
+      return { row, button, display, id, percent };
+    });
+    const dashboard = loadDashboard(handler, rows.map(({ id }) => fakeCard(id)), [], {
+      querySelector(selector) {
+        for (const { row, button } of rows) {
+          if (selector === `.usage-item[data-metric-id="${row.dataset.metricId}"]`) return row;
+          if (selector === `.track-btn[data-metric-id="${button.dataset.metricId}"]`) return button;
+        }
+        return null;
+      },
+    });
+    const storage = new Map([['pinnedMetric', JSON.stringify({ agent: 'work-default', metricId: 'work-default-weekly' })]]);
+    dashboard.localStorage = {
+      getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key),
+    };
+    Object.assign(dashboard, { window: {}, generateProgressFavicon() {} });
+    vm.runInContext(monitorScript, dashboard);
+    expect(dashboard.pinnedMetric.metricId).toBe(rows[0].button.dataset.metricId);
+    for (const { button, id, percent } of [rows[1], rows[0]]) {
+      dashboard.toggleTracking(button);
+      await dashboard.performAutoRefresh();
+      expect(rows.map(({ display }) => display.textContent)).toEqual([62, 31]);
+      expect(JSON.parse(storage.get('pinnedMetric'))).toMatchObject({ metricId: button.dataset.metricId, agent: id, percent });
+    }
+    expect(dashboard.console.error).not.toHaveBeenCalled();
+  });
+
   const day = 24 * 60 * 60;
   it.each([
     { label: 'Weekly', days: 7 },
@@ -162,7 +206,7 @@ describe('dashboard auto-refresh polling', () => {
 
     expect(dashboard.console.error).not.toHaveBeenCalled();
     expect(percent.textContent).toBe(60);
-    expect(dashboard.trackedMetric).toMatchObject({ metricId: `${id}-${cycle}`, percent: 60, resetsIn: '2d' });
+    expect(dashboard.trackedMetric).toMatchObject({ metricId: `grok:${id}:${cycle}`, percent: 60, resetsIn: '2d' });
     expect(resetWrapper.outerHTML).toContain('>2d</span>');
     expect(resetWrapper.outerHTML).toContain(`title="${resetsAt}"`);
     const barWidth = () => Number(resetWrapper.outerHTML.match(/class="time-progress-fill" style="width: ([\d.]+)%/)[1]);
@@ -199,7 +243,7 @@ describe('dashboard auto-refresh polling', () => {
     };
     const following = fakeCard('following');
     const dashboard = loadDashboard(handler, [fakeCard(id), following], [], {
-      querySelector: selector => selector === '.usage-item[data-metric-id="grok-work-weekly"]' ? row : null,
+      querySelector: selector => selector === '.usage-item[data-metric-id="grok:grok-work:weekly"]' ? row : null,
     });
     await dashboard.performAutoRefresh();
 
@@ -232,7 +276,7 @@ describe('dashboard auto-refresh polling', () => {
       localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
     });
     vm.runInContext(monitorScript, dashboard);
-    dashboard.pinnedMetric = { metricId: id + '-weekly', agent: id, label: 'Weekly' };
+    dashboard.pinnedMetric = { metricId: `grok:${id}:weekly`, agent: id, label: 'Weekly' };
     await dashboard.performAutoRefresh();
     expect(JSON.parse(storage.get('pinnedMetric')).percent).toBe(42);
 
@@ -249,16 +293,16 @@ describe('dashboard auto-refresh polling', () => {
     agent.usage = { monthly: { label: 'Monthly', cycle: 'monthly', percentUsed: 78, resetsIn: '12d' } };
     await dashboard.performAutoRefresh();
     expect(usage.innerHTML).toBe(formatUsage('grok', agent.usage, { agentId: id }));
-    expect(usage.innerHTML).not.toContain(id + '-weekly');
+    expect(usage.innerHTML).not.toContain(`grok:${id}:weekly`);
     expect(storage.has('pinnedMetric')).toBe(false);
     expect(dashboard.pinnedMetric).toBeNull();
-    expect(dashboard.trackedMetric).toMatchObject({ metricId: id + '-monthly', percent: 78, resetsIn: '12d' });
+    expect(dashboard.trackedMetric).toMatchObject({ metricId: `grok:${id}:monthly`, percent: 78, resetsIn: '12d' });
 
     dashboard.pinnedMetric = dashboard.trackedMetric;
     releaseWeekly(await weekly.json());
     await slowPoll;
-    expect(dashboard.pinnedMetric.metricId).toBe(id + '-monthly');
-    expect(usage.innerHTML).toContain('data-metric-id="grok-work-monthly"');
+    expect(dashboard.pinnedMetric.metricId).toBe(`grok:${id}:monthly`);
+    expect(usage.innerHTML).toContain('data-metric-id="grok:grok-work:monthly"');
 
     dashboard.pinnedMetric = { metricId: 'work-session', agent: 'work', label: 'Session' };
     agent.usage = weeklyUsage;
