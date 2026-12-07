@@ -324,6 +324,9 @@ function formatUsage(agentName, usage, options = {}) {
 module.exports = {
   formatUsage,
   formatClaudeUsage,
+  formatGrokUsage,
+  getColorClass,
+  getStatusDotClass,
   formatAgyUsage,
   formatCodexUsage,
   formatUsageExtras,

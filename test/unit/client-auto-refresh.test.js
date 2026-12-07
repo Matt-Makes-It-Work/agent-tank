@@ -11,6 +11,8 @@ jest.mock('node-pty', () => ({
 }));
 
 const vm = require('vm');
+const { monitorScript } = require('../../src/client-monitor');
+const { attachPaceEvaluation } = require('../../src/pace-attachment');
 const { formatUsage } = require('../../src/usage-formatters');
 const { AgentTank } = require('../../src/index.js');
 const { createRequestHandler } = require('../../src/server.js');
@@ -27,7 +29,7 @@ function fakeClassList() {
 }
 
 function fakeCard(agentId) {
-  return { dataset: { agentId }, classList: fakeClassList() };
+  return { dataset: { agentId }, classList: fakeClassList(), querySelector: () => null };
 }
 
 async function fetchFromHandler(handler, url) {
@@ -176,6 +178,92 @@ describe('dashboard auto-refresh polling', () => {
     expect(resetWrapper.outerHTML).toContain('class="reset-info-wrapper">');
     expect(resetWrapper.outerHTML).toContain('>1d</span>');
     expect(barWidth()).toBeCloseTo(100 * (days - 1) / days);
+  });
+
+  it('refreshes the next account after a serialized start-of-cycle warning', async () => {
+    const id = 'grok-work';
+    const agent = tank.createAgent({ provider: 'grok', id });
+    agent.usage = { weekly: { label: 'Weekly', cycle: 'weekly', percentUsed: 20, resetsIn: '8d', resetsInSeconds: 8 * day } };
+    attachPaceEvaluation('grok', agent.usage);
+    expect(agent.usage.weekly.paceEval.paceRatio).toBe(Infinity);
+    expect(formatUsage('grok', agent.usage)).toContain('>Fast pace</span>');
+    tank.agents.set(id, agent);
+    addClaudeAccount('following', 'Following', 85);
+
+    const wrapper = {};
+    const row = {
+      dataset: {}, classList: fakeClassList(), querySelector: () => null,
+      closest: () => ({ querySelector: () => wrapper }),
+    };
+    const following = fakeCard('following');
+    const dashboard = loadDashboard(handler, [fakeCard(id), following], [], {
+      querySelector: selector => selector === '.usage-item[data-metric-id="grok-work-weekly"]' ? row : null,
+    });
+    await dashboard.performAutoRefresh();
+
+    expect(dashboard.console.error).not.toHaveBeenCalled();
+    expect(wrapper.outerHTML).toContain('>Fast pace</span>');
+    expect(wrapper.outerHTML).toContain('>8d<div');
+    expect(following.classList.contains('ok')).toBe(true);
+    expect(dashboard.trackedMetric).toMatchObject({ metricId: 'following-session', percent: 85 });
+  });
+
+  it('replaces a pinned weekly Grok row with the monthly window on the loaded dashboard', async () => {
+    const id = 'grok-work';
+    const agent = tank.createAgent({ provider: 'grok', id });
+    agent.usage = { weekly: { label: 'Weekly', cycle: 'weekly', percentUsed: 42, resetsIn: '4d' } };
+    tank.agents.set(id, agent);
+    const usage = {
+      innerHTML: formatUsage('grok', agent.usage, { agentId: id }),
+      querySelector(selector) {
+        if (selector === '.trackable') return { dataset: { metricId: this.innerHTML.match(/data-metric-id="([^"]+)"/)[1] } };
+        return null;
+      },
+    };
+    const card = fakeCard(id);
+    card.querySelector = selector => selector === '.usage' ? usage : null;
+    const dashboard = loadDashboard(handler, [card]);
+    const storage = new Map();
+    Object.assign(dashboard, {
+      window: {}, generateDefaultFavicon() {}, generateProgressFavicon() {},
+      localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
+    });
+    vm.runInContext(monitorScript, dashboard);
+    dashboard.pinnedMetric = { metricId: id + '-weekly', agent: id, label: 'Weekly' };
+    await dashboard.performAutoRefresh();
+    expect(JSON.parse(storage.get('pinnedMetric')).percent).toBe(42);
+
+    // Hold a weekly response while a newer refresh applies the monthly sample.
+    const weeklyUsage = agent.usage;
+    const weekly = await fetchFromHandler(handler, '/status');
+    let releaseWeekly;
+    const slowBody = new Promise(resolve => { releaseWeekly = resolve; });
+    const fetch = dashboard.fetch;
+    dashboard.fetch = async () => ({ ok: true, json: () => slowBody });
+    const slowPoll = dashboard.performAutoRefresh();
+    dashboard.fetch = fetch;
+
+    agent.usage = { monthly: { label: 'Monthly', cycle: 'monthly', percentUsed: 78, resetsIn: '12d' } };
+    await dashboard.performAutoRefresh();
+    expect(usage.innerHTML).toBe(formatUsage('grok', agent.usage, { agentId: id }));
+    expect(usage.innerHTML).not.toContain(id + '-weekly');
+    expect(storage.has('pinnedMetric')).toBe(false);
+    expect(dashboard.pinnedMetric).toBeNull();
+    expect(dashboard.trackedMetric).toMatchObject({ metricId: id + '-monthly', percent: 78, resetsIn: '12d' });
+
+    dashboard.pinnedMetric = dashboard.trackedMetric;
+    releaseWeekly(await weekly.json());
+    await slowPoll;
+    expect(dashboard.pinnedMetric.metricId).toBe(id + '-monthly');
+    expect(usage.innerHTML).toContain('data-metric-id="grok-work-monthly"');
+
+    dashboard.pinnedMetric = { metricId: 'work-session', agent: 'work', label: 'Session' };
+    agent.usage = weeklyUsage;
+    await dashboard.performAutoRefresh();
+    expect(usage.innerHTML).toBe(formatUsage('grok', weeklyUsage, { agentId: id }));
+    expect(dashboard.trackedMetric).toMatchObject({ metricId: 'work-session', percent: 64 });
+    expect(JSON.parse(storage.get('pinnedMetric')).metricId).toBe('work-session');
+    expect(dashboard.console.error).not.toHaveBeenCalled();
   });
 
   it('applies each account\'s state to its own agent card', async () => {
