@@ -21,6 +21,7 @@ const monitorScript = `
             label: btn.dataset.label,
             percent: percent,
             color: btn.dataset.color,
+            resetsAt: btn.dataset.resetsAt,
             resetsIn: btn.dataset.resetsIn
           };
         }
@@ -73,6 +74,7 @@ const monitorScript = `
           pinnedMetric.percent = Number.parseFloat(trackBtn.dataset.percent);
           pinnedMetric.color = trackBtn.dataset.color;
           pinnedMetric.resetsIn = trackBtn.dataset.resetsIn;
+          pinnedMetric.resetsAt = trackBtn.dataset.resetsAt;
           trackedMetric = pinnedMetric;
           localStorage.setItem('pinnedMetric', JSON.stringify(pinnedMetric));
         } else {
@@ -138,6 +140,7 @@ const monitorScript = `
         label: btn.dataset.label,
         percent: Number.parseFloat(btn.dataset.percent),
         color: btn.dataset.color,
+        resetsAt: btn.dataset.resetsAt,
         resetsIn: btn.dataset.resetsIn
       };
       trackedMetric = pinnedMetric;
@@ -203,24 +206,39 @@ const monitorScript = `
     // Check and send notification if metric hits 90%
     function checkAndNotify() {
       if (!trackedMetric) return;
-      if (notificationSent) return; // Only notify once per metric
-
-      const { percent, agent, label } = trackedMetric;
-
-      if (percent >= 90) {
-        // Mark as notified to prevent duplicates
+      const { metricId, percent, agent, label, resetsAt } = trackedMetric;
+      const atThreshold = percent >= 90;
+      if (metricId.startsWith('grok:')) {
+        const key = 'notificationWindow:' + agent;
+        const prefix = metricId + '|';
+        const sent = localStorage.getItem(key);
+        if (sent?.startsWith(prefix)) {
+          // A missing deadline provides no evidence that the window renewed.
+          if (!resetsAt || sent === prefix + resetsAt) return;
+          if (sent === prefix) {
+            localStorage.setItem(key, prefix + resetsAt);
+            return;
+          }
+        }
+        if (!atThreshold) {
+          if (sent) localStorage.removeItem(key);
+          return;
+        }
+        localStorage.setItem(key, prefix + (resetsAt || ''));
+      } else {
+        if (notificationSent || !atThreshold) return;
         notificationSent = true;
         localStorage.setItem('notificationSent', 'true');
+      }
 
-        // Send browser notification
-        if ('Notification' in window && Notification.permission === 'granted') {
-          const agentName = agent === 'agy' ? 'Antigravity' : agent.charAt(0).toUpperCase() + agent.slice(1);
-          new Notification('Agent Tank Warning', {
-            body: \`\${agentName} \${label} is at \${percent}% usage!\`,
-            icon: '/favicon.ico',
-            tag: 'agent-tank-warning'
-          });
-        }
+      // Send browser notification
+      if ('Notification' in window && Notification.permission === 'granted') {
+        const agentName = agent === 'agy' ? 'Antigravity' : agent.charAt(0).toUpperCase() + agent.slice(1);
+        new Notification('Agent Tank Warning', {
+          body: \`\${agentName} \${label} is at \${percent}% usage!\`,
+          icon: '/favicon.ico',
+          tag: 'agent-tank-warning'
+        });
       }
     }
 

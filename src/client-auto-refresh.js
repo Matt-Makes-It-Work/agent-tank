@@ -87,6 +87,7 @@ ${metricExtractors}
         trackBtn.dataset.percent = percent;
         trackBtn.dataset.color = color;
         trackBtn.dataset.resetsIn = resetsIn;
+        if (metricId.startsWith('grok:')) trackBtn.dataset.resetsAt = metric.resetsAt;
       }
 
       // Find and update the progress bar (should be next sibling of usage-item)
@@ -194,8 +195,6 @@ ${metricExtractors}
               usage.innerHTML = formatGrokUsage(agentData.usage, agentName);
               if (pinnedMetric && pinnedMetric.metricId === previousId) {
                 clearPinning();
-              } else if (!pinnedMetric && trackedMetric && trackedMetric.metricId === previousId) {
-                clearNotificationState();
               }
             }
           } else if (provider === 'codex') {
@@ -251,6 +250,7 @@ ${metricExtractors}
           pinnedMetric.percent = freshData.percent;
           pinnedMetric.color = getProgressColorFromPercent(freshData.percent);
           pinnedMetric.resetsIn = freshData.resetsIn;
+          pinnedMetric.resetsAt = freshData.resetsAt;
           trackedMetric = pinnedMetric;
           localStorage.setItem('pinnedMetric', JSON.stringify(pinnedMetric));
         }
@@ -267,7 +267,8 @@ ${metricExtractors}
               label: metric.label,
               percent: metric.percent,
               color: getProgressColorFromPercent(metric.percent),
-              resetsIn: metric.resetsIn
+              resetsIn: metric.resetsIn,
+              resetsAt: metric.resetsAt
             };
           }
         }
