@@ -193,7 +193,7 @@ describe('dashboard auto-refresh polling', () => {
         return null;
       },
     });
-    const storage = new Map([['pinnedMetric', JSON.stringify({ agent: 'work-default', metricId: 'work-default-weekly' })]]);
+    const storage = new Map([['pinnedMetric', JSON.stringify({ agent: 'work-default', metricId: rows[0].button.dataset.metricId })]]);
     dashboard.localStorage = {
       getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key),
     };
@@ -336,12 +336,35 @@ describe('dashboard auto-refresh polling', () => {
 
   it('retries a Grok alert when the browser fails to create the notification', async () => {
     const { dashboard, Notification } = openWeeklyGrokDashboard(95);
+    dashboard.renderHistoryCharts = jest.fn();
     Notification.mockImplementationOnce(() => { throw new Error('Notification unavailable'); });
     await dashboard.performAutoRefresh();
+    expect(dashboard.renderHistoryCharts).toHaveBeenCalledTimes(1);
     expect(Notification).toHaveBeenCalledTimes(1);
 
     await dashboard.performAutoRefresh();
     await dashboard.performAutoRefresh();
+    expect(Notification).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['grok:grok-work:weekly', true],
+    ['grok-work-weekly', false],
+  ])('finishes startup with saved pin %s when notification creation fails', (savedId, restored) => {
+    const { id, dashboard, storage, Notification } = openWeeklyGrokDashboard(95);
+    const metricId = `grok:${id}:weekly`;
+    const button = { dataset: { agent: id, metricId, percent: '95', label: 'Weekly' }, classList: fakeClassList() };
+    dashboard.document.querySelectorAll = selector => selector === '.track-btn' ? [button] : [];
+    dashboard.document.querySelector = selector => selector === `.track-btn[data-metric-id="${metricId}"]` ? button : null;
+    storage.set('pinnedMetric', JSON.stringify({ agent: id, metricId: savedId, label: 'Weekly' }));
+    Notification.mockImplementationOnce(() => { throw new Error('Notification unavailable'); });
+
+    vm.runInContext(monitorScript, dashboard);
+    expect(dashboard.trackedMetric).toMatchObject({ metricId, percent: 95 });
+    expect(storage.has('pinnedMetric')).toBe(restored);
+    expect(Notification).toHaveBeenCalledTimes(1);
+    expect(storage.has('notificationWindow:' + id)).toBe(false);
+    dashboard.checkAndNotify();
     expect(Notification).toHaveBeenCalledTimes(2);
   });
 

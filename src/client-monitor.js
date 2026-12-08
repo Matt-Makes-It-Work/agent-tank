@@ -57,12 +57,6 @@ const monitorScript = `
       // Determine which metric to track
       if (pinnedMetric) {
         // Manual mode: check if pinned metric still exists
-        // Restore a pin saved before Grok billing windows had namespaced IDs.
-        const cycle = ['weekly', 'monthly'].find(c => pinnedMetric.metricId === pinnedMetric.agent + '-' + c);
-        if (cycle) {
-          const id = grokMetricId(pinnedMetric.agent, cycle);
-          if (document.querySelector(\`.track-btn[data-metric-id="\${id}"]\`)) pinnedMetric.metricId = id;
-        }
         const trackBtn = document.querySelector(\`.track-btn[data-metric-id="\${pinnedMetric.metricId}"]\`);
         const trackRow = document.querySelector(\`.usage-item[data-metric-id="\${pinnedMetric.metricId}"]\`);
         if (trackBtn && trackBtn.dataset.agent === pinnedMetric.agent) {
@@ -239,12 +233,16 @@ const monitorScript = `
     function sendBrowserNotification({ agent, label, percent }) {
       if (!('Notification' in window) || Notification.permission !== 'granted') return false;
       const agentName = agent === 'agy' ? 'Antigravity' : agent.charAt(0).toUpperCase() + agent.slice(1);
-      new Notification('Agent Tank Warning', {
-        body: \`\${agentName} \${label} is at \${percent}% usage!\`,
-        icon: '/favicon.ico',
-        tag: 'agent-tank-warning'
-      });
-      return true;
+      try {
+        new Notification('Agent Tank Warning', {
+          body: \`\${agentName} \${label} is at \${percent}% usage!\`,
+          icon: '/favicon.ico',
+          tag: 'agent-tank-warning'
+        });
+        return true;
+      } catch {
+        return false;
+      }
     }
 
     // Initialize monitor on page load
