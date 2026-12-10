@@ -100,7 +100,7 @@ function usageItem(label, value, suffix, options = {}) {
     data-label="${label}"
     data-percent="${value}"
     data-color="${progressColor}"
-    data-resets-in="${resetsIn}"${options.resetsAt ? ` data-resets-at="${options.resetsAt}"` : ''}
+    data-resets-in="${resetsIn}"
     onclick="event.stopPropagation(); toggleTracking(this)"
     title="Track this metric in tab">${trackIcon}</button>`;
 
@@ -203,7 +203,7 @@ function formatGrokUsage(usage, agentId) {
   if (!window) return '';
   const { label, cycle, percentUsed, resetsIn, resetsAt, paceEval } = window;
   return '<div class="model-container">' +
-    usageItem(label, percentUsed, '% used', { agentName: agentId, metricId: grokMetricId(agentId, cycle), resetsIn, resetsAt, isZero: percentUsed === 0 }) +
+    usageItem(label, percentUsed, '% used', { agentName: agentId, metricId: grokMetricId(agentId, cycle), resetsIn, isZero: percentUsed === 0 }) +
     resetInfoItem(resetsIn, resetsAt, cycle, { paceData: paceEval, cycleDurationSeconds: window.cycleDurationSeconds }) +
     '</div>';
 }

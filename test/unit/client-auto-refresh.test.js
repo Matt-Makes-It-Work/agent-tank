@@ -295,7 +295,7 @@ describe('dashboard auto-refresh polling', () => {
     expect(dashboard.trackedMetric).toMatchObject({ metricId: 'following-session', percent: 85 });
   });
 
-  function openWeeklyGrokDashboard(percentUsed, permission = 'granted') {
+  function openWeeklyGrokDashboard(percentUsed) {
     const id = 'grok-work';
     const agent = tank.createAgent({ provider: 'grok', id });
     agent.usage = { weekly: { label: 'Weekly', cycle: 'weekly', percentUsed, resetsIn: '4d' } };
@@ -311,7 +311,7 @@ describe('dashboard auto-refresh polling', () => {
     card.querySelector = selector => selector === '.usage' ? usage : null;
     const dashboard = loadDashboard(handler, [card]);
     const storage = new Map();
-    const Notification = Object.assign(jest.fn(), { permission, requestPermission: jest.fn() });
+    const Notification = Object.assign(jest.fn(), { permission: 'granted' });
     Object.assign(dashboard, {
       Notification, window: { Notification }, generateDefaultFavicon() {}, generateProgressFavicon() {},
       localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
@@ -320,146 +320,17 @@ describe('dashboard auto-refresh polling', () => {
     return { id, agent, dashboard, storage, usage, Notification };
   }
 
-  it('alerts once when permission is granted during the same above-threshold Grok window', async () => {
-    const { agent, dashboard, Notification } = openWeeklyGrokDashboard(95, 'default');
-    agent.usage.weekly.resetsAt = '2027-01-08T00:00:00.000Z';
-    await dashboard.performAutoRefresh();
-    expect(Notification.requestPermission).toHaveBeenCalledTimes(1);
-    expect(Notification).not.toHaveBeenCalled();
-
-    Notification.permission = 'granted';
-    await dashboard.performAutoRefresh();
-    await dashboard.performAutoRefresh();
-    expect(Notification).toHaveBeenCalledTimes(1);
-    expect(Notification.mock.calls[0][1].body).toContain('Weekly is at 95%');
-  });
-
-  it('retries a Grok alert when the browser fails to create the notification', async () => {
-    const { dashboard, Notification } = openWeeklyGrokDashboard(95);
-    dashboard.renderHistoryCharts = jest.fn();
-    Notification.mockImplementationOnce(() => { throw new Error('Notification unavailable'); });
-    await dashboard.performAutoRefresh();
-    expect(dashboard.renderHistoryCharts).toHaveBeenCalledTimes(1);
-    expect(Notification).toHaveBeenCalledTimes(1);
-
-    await dashboard.performAutoRefresh();
-    await dashboard.performAutoRefresh();
-    expect(Notification).toHaveBeenCalledTimes(2);
-  });
-
-  it.each([
-    ['grok:grok-work:weekly', true],
-    ['grok-work-weekly', false],
-  ])('finishes startup with saved pin %s when notification creation fails', (savedId, restored) => {
-    const { id, dashboard, storage, Notification } = openWeeklyGrokDashboard(95);
-    const metricId = `grok:${id}:weekly`;
-    const button = { dataset: { agent: id, metricId, percent: '95', label: 'Weekly' }, classList: fakeClassList() };
-    dashboard.document.querySelectorAll = selector => selector === '.track-btn' ? [button] : [];
-    dashboard.document.querySelector = selector => selector === `.track-btn[data-metric-id="${metricId}"]` ? button : null;
-    storage.set('pinnedMetric', JSON.stringify({ agent: id, metricId: savedId, label: 'Weekly' }));
-    Notification.mockImplementationOnce(() => { throw new Error('Notification unavailable'); });
-
-    vm.runInContext(monitorScript, dashboard);
-    expect(dashboard.trackedMetric).toMatchObject({ metricId, percent: 95 });
-    expect(storage.has('pinnedMetric')).toBe(restored);
-    expect(Notification).toHaveBeenCalledTimes(1);
-    expect(storage.has('notificationWindow:' + id)).toBe(false);
-    dashboard.checkAndNotify();
-    expect(Notification).toHaveBeenCalledTimes(2);
-  });
-
-  it('alerts once for each automatically tracked Grok window', async () => {
-    tank.agents.clear();
-    const { agent, dashboard, Notification } = openWeeklyGrokDashboard(95);
-    await dashboard.performAutoRefresh();
-    expect(Notification).toHaveBeenCalledTimes(1);
-    expect(Notification.mock.calls[0][1].body).toContain('Weekly is at 95%');
-
-    agent.usage = { monthly: { label: 'Monthly', cycle: 'monthly', percentUsed: 20 } };
-    await dashboard.performAutoRefresh();
-    expect(dashboard.trackedMetric).toMatchObject({ metricId: 'grok:grok-work:monthly', percent: 20 });
-    expect(Notification).toHaveBeenCalledTimes(1);
-
-    agent.usage.monthly.percentUsed = 90;
-    await dashboard.performAutoRefresh();
-    await dashboard.performAutoRefresh();
-    expect(Notification).toHaveBeenCalledTimes(2);
-    expect(Notification.mock.calls[1][1].body).toContain('Monthly is at 90%');
-    expect(dashboard.console.error).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['weekly', false, false], ['monthly', true, false],
-    ['weekly', true, true], ['monthly', false, true],
-  ])('alerts once after %s renewal (pinned=%s, reload at renewal=%s)', async (cycle, pinned, reload) => {
-    tank.agents.clear();
-    const { id, agent, dashboard, Notification } = openWeeklyGrokDashboard(5);
-    const period = { label: cycle, cycle, percentUsed: 5, resetsAt: '2027-01-01T00:00:00.000Z' };
-    agent.usage = { [cycle]: period };
-
-    function loadPage() {
-      const html = formatUsage('grok', agent.usage, { agentId: id });
-      const markup = html.match(/<button class="track-btn"[^>]+>/)[0];
-      const data = name => markup.match(new RegExp('data-' + name + '="([^"]*)"'))?.[1];
-      const button = {
-        dataset: { agent: id, metricId: data('metric-id'), percent: data('percent'), resetsAt: data('resets-at') },
-        classList: fakeClassList(), closest: () => null,
-      };
-      const page = loadDashboard(handler, [], [], {
-        querySelectorAll: selector => selector === '.track-btn' ? [button] : [],
-        querySelector: selector => selector === `.track-btn[data-metric-id="${button.dataset.metricId}"]` ? button : null,
-      });
-      Object.assign(page, { Notification, window: { Notification }, localStorage: dashboard.localStorage, generateProgressFavicon() {} });
-      vm.runInContext(monitorScript, page);
-      return { page, button };
-    }
-
-    const initial = loadPage();
-    if (pinned) initial.page.toggleTracking(initial.button);
-    period.percentUsed = 95;
-    await initial.page.performAutoRefresh();
-    expect(Notification).toHaveBeenCalledTimes(1);
-
-    let { page } = loadPage();
-    expect(Notification).toHaveBeenCalledTimes(1);
-    const firstDeadline = period.resetsAt;
-    period.resetsAt = null;
-    await page.performAutoRefresh();
-    period.resetsAt = firstDeadline;
-    await page.performAutoRefresh();
-    expect(Notification).toHaveBeenCalledTimes(1);
-
-    period.resetsAt = cycle === 'weekly' ? '2027-01-08T00:00:00.000Z' : '2027-02-01T00:00:00.000Z';
-    if (reload) {
-      page = loadPage().page;
-      expect(Notification).toHaveBeenCalledTimes(2);
-    } else {
-      period.percentUsed = 5;
-      await page.performAutoRefresh();
-      expect(Notification).toHaveBeenCalledTimes(1);
-      period.percentUsed = 90;
-    }
-    await page.performAutoRefresh();
-    expect(Boolean(page.pinnedMetric)).toBe(pinned);
-    expect(Notification).toHaveBeenCalledTimes(2);
-    await loadPage().page.performAutoRefresh();
-    expect(Notification).toHaveBeenCalledTimes(2);
-    expect(page.console.error).not.toHaveBeenCalled();
-  });
-
-  it('preserves the alert for another automatically tracked account when a Grok window changes', async () => {
-    addClaudeAccount('other', 'Other', 97);
+  it('keeps the shared notification flag across Grok billing windows', async () => {
     const { agent, dashboard, storage, Notification } = openWeeklyGrokDashboard(95);
     await dashboard.performAutoRefresh();
-    expect(dashboard.trackedMetric.metricId).toBe('other-session');
     expect(Notification).toHaveBeenCalledTimes(1);
-
-    agent.usage = { monthly: { label: 'Monthly', cycle: 'monthly', percentUsed: 20 } };
-    await dashboard.performAutoRefresh();
-    expect(dashboard.trackedMetric.metricId).toBe('other-session');
+    expect(Notification.mock.calls[0][1].body).toContain('Weekly is at 95%');
     expect(storage.get('notificationSent')).toBe('true');
+
+    agent.usage = { monthly: { label: 'Monthly', cycle: 'monthly', percentUsed: 92 } };
+    await dashboard.performAutoRefresh();
+    expect(dashboard.trackedMetric.metricId).toBe('grok:grok-work:monthly');
     expect(Notification).toHaveBeenCalledTimes(1);
-    expect(dashboard.console.error).not.toHaveBeenCalled();
   });
 
   it('replaces a pinned weekly Grok row with the monthly window on the loaded dashboard', async () => {

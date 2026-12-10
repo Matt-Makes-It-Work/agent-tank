@@ -87,7 +87,6 @@ ${metricExtractors}
         trackBtn.dataset.percent = percent;
         trackBtn.dataset.color = color;
         trackBtn.dataset.resetsIn = resetsIn;
-        if (metricId.startsWith('grok:')) trackBtn.dataset.resetsAt = metric.resetsAt;
       }
 
       // Find and update the progress bar (should be next sibling of usage-item)
@@ -250,7 +249,6 @@ ${metricExtractors}
           pinnedMetric.percent = freshData.percent;
           pinnedMetric.color = getProgressColorFromPercent(freshData.percent);
           pinnedMetric.resetsIn = freshData.resetsIn;
-          pinnedMetric.resetsAt = freshData.resetsAt;
           trackedMetric = pinnedMetric;
           localStorage.setItem('pinnedMetric', JSON.stringify(pinnedMetric));
         }
@@ -267,8 +265,7 @@ ${metricExtractors}
               label: metric.label,
               percent: metric.percent,
               color: getProgressColorFromPercent(metric.percent),
-              resetsIn: metric.resetsIn,
-              resetsAt: metric.resetsAt
+              resetsIn: metric.resetsIn
             };
           }
         }
