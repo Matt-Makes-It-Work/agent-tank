@@ -99,9 +99,14 @@ const CODEX_SECTIONS = [
   { key: 'weekly', label: 'Weekly limit', cycle: 'weekly' },
 ];
 
-function codexMetricsFor(source, model) {
+const GROK_SECTIONS = [
+  { key: 'weekly', cycle: 'weekly', label: 'Weekly' },
+  { key: 'monthly', cycle: 'monthly', label: 'Monthly' },
+];
+
+function limitMetricsFor(source, model, sections = CODEX_SECTIONS) {
   const metrics = [];
-  for (const { key, label, cycle } of CODEX_SECTIONS) {
+  for (const { key, label, cycle } of sections) {
     const entry = source[key];
     if (!entry) continue;
     const percentUsed = isFiniteNumber(entry.percentUsed)
@@ -149,11 +154,11 @@ function codexContextMetric(contextWindow) {
  * @returns {Object[]} Metric rows
  */
 function extractCodexMetrics(usage) {
-  const metrics = codexMetricsFor(usage, null);
+  const metrics = limitMetricsFor(usage, null);
   if (Array.isArray(usage.modelLimits)) {
     for (const modelLimit of usage.modelLimits) {
       if (!modelLimit) continue;
-      metrics.push(...codexMetricsFor(modelLimit, modelLimit.name || 'Model'));
+      metrics.push(...limitMetricsFor(modelLimit, modelLimit.name || 'Model'));
     }
   }
   const contextMetric = codexContextMetric(usage.contextWindow);
@@ -171,6 +176,7 @@ function extractCodexMetrics(usage) {
 const EXTRACTORS = {
   claude: extractClaudeMetrics,
   agy: extractAgyMetrics,
+  grok: usage => limitMetricsFor(usage, null, GROK_SECTIONS),
   codex: extractCodexMetrics,
 };
 
