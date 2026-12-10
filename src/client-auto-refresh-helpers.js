@@ -1,6 +1,8 @@
 // Client-side JavaScript helpers for auto-refresh system
 // These helper functions are injected into the client-side code
 
+const { CYCLE_DURATIONS } = require('./usage-formatters');
+
 const colorHelpers = `
     // Color helper functions (mirrored from server-side usage-formatters.js)
     function getColorClassFromPercent(value) {
@@ -38,13 +40,7 @@ const timeHelpers = `
       return totalSeconds > 0 ? totalSeconds : null;
     }
 
-    // Cycle duration constants (mirrored from server-side)
-    const CYCLE_DURATIONS = {
-      session: 5 * 60 * 60,
-      sessionAgy: 24 * 60 * 60,
-      weekly: 7 * 24 * 60 * 60,
-      fiveHour: 5 * 60 * 60
-    };
+    const CYCLE_DURATIONS = ${JSON.stringify(CYCLE_DURATIONS)};
 `;
 
 const metricExtractors = `
@@ -93,6 +89,18 @@ const metricExtractors = `
         }
       }
       return metrics;
+    }
+
+    function extractGrokMetrics(usage, agentId) {
+      const window = usage.weekly || usage.monthly;
+      if (!window) return [];
+      const { label, percentUsed, cycle, resetsIn, resetsAt } = window;
+      return [{
+        metricId: grokMetricId(agentId, cycle),
+        agent: agentId, label, cycle, percent: percentUsed,
+        resetOptions: { cycleDurationSeconds: window.cycleDurationSeconds, paceData: window.paceEval },
+        resetsIn: resetsIn || '', resetsAt: resetsAt || ''
+      }];
     }
 
     // Extract metrics from Codex usage data

@@ -21,7 +21,7 @@ function attachPaceToData(data, percentField, cycle) {
   const paceEval = evaluatePace({
     usagePercent: percent,
     resetsInSeconds: data.resetsInSeconds,
-    cycleDurationSeconds: CYCLE_DURATIONS[cycle]
+    cycleDurationSeconds: data.cycleDurationSeconds ?? CYCLE_DURATIONS[cycle]
   });
   if (paceEval) {
     data.paceEval = paceEval;
@@ -88,6 +88,10 @@ function attachPaceEvaluation(agentName, usage) {
       break;
     case 'agy':
       attachAgyPace(usage);
+      break;
+    case 'grok':
+      attachPaceToData(usage.weekly, 'percentUsed', 'weekly');
+      attachPaceToData(usage.monthly, 'percentUsed', 'monthly');
       break;
     case 'codex':
       attachCodexPace(usage);

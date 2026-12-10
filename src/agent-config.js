@@ -3,7 +3,7 @@
 const path = require('node:path');
 const os = require('node:os');
 
-const SUPPORTED_PROVIDERS = new Set(['claude', 'agy', 'codex']);
+const SUPPORTED_PROVIDERS = new Set(['claude', 'agy', 'codex', 'grok']);
 const AGENT_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
 function resolveConfigPath(configPath, baseDir) {

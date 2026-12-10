@@ -132,7 +132,7 @@ function evaluatePace(options) {
     return {
       expectedPercent: 0,
       isBurningFast: usagePercent > 0,
-      etaSeconds: usagePercent > 0 ? 0 : null, // Already burning if any usage at start
+      etaSeconds: usagePercent >= 100 ? 0 : null,
       paceRatio: usagePercent > 0 ? Infinity : 0,
       elapsedPercent: 0,
       deltaPercent: usagePercent
@@ -198,12 +198,12 @@ function formatPaceWarning(paceData) {
     return '';
   }
 
-  const paceDisplay = paceData.paceRatio.toFixed(1);
+  const multiplier = Number.isFinite(paceData.paceRatio) ? paceData.paceRatio.toFixed(1) : null;
   // Add critical class for 2x or higher pace
-  const criticalClass = paceData.paceRatio >= 2 ? ' pace-critical' : '';
+  const criticalClass = multiplier && paceData.paceRatio >= 2 ? ' pace-critical' : '';
 
   // Build tooltip message
-  let tooltip = paceData.warningMessage || `Using ${paceDisplay}x faster than sustainable`;
+  let tooltip = paceData.warningMessage || (multiplier ? `Using ${multiplier}x faster than sustainable` : 'Usage ahead of pace');
 
   // Generate ETA section if available
   let etaHtml = '';
@@ -217,7 +217,7 @@ function formatPaceWarning(paceData) {
 
   return `<div class="pace-warning${criticalClass}" title="${tooltip}">
     <span class="pace-icon">&#9888;</span>
-    <span class="pace-text">${paceDisplay}x pace</span>${etaHtml}
+    <span class="pace-text">${multiplier ? `${multiplier}x pace` : 'Fast pace'}</span>${etaHtml}
   </div>`;
 }
 
