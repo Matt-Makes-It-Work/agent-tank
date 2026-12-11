@@ -162,3 +162,43 @@ test('preserves cached usage after an unreadable billing response', async () => 
   expect(agent.error).toBe('Cannot read Grok billing response.');
   expect(agent.usage).toBe(cached);
 });
+
+test('reads unified Grok CLI usage via grok usage --json for cursor::session', async () => {
+  const execCli = jest.fn().mockResolvedValue(JSON.stringify({
+    status: 'ok',
+    plan: 'Ultra',
+    period: 'weekly',
+    usedPercent: 12.345,
+    resetsAt: end,
+  }));
+  const cliAgent = new GrokAgent({ configPath: agent.configPath, execCli });
+  await writeAuth({
+    [scope]: { ...entry, expires_at: '2020-01-01T00:00:00Z' },
+    'cursor::session': { key: 'private-cursor-token', expires_at: end },
+  });
+  await cliAgent.refresh();
+  expect(cliAgent.error).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+  expect(execCli).toHaveBeenCalledWith(cliAgent.authPath, cliAgent.getTimeout());
+  expect(cliAgent.usage.weekly).toMatchObject({ cycle: 'weekly', label: 'Weekly', percentUsed: 12.35, resetsAt: end });
+  expect(cliAgent.metadata).toEqual({ plan: 'Ultra' });
+});
+
+test('falls back to grok usage --json when xAI billing returns 401 and cursor::session exists', async () => {
+  const execCli = jest.fn().mockResolvedValue(JSON.stringify({
+    status: 'ok',
+    plan: 'Ultra',
+    period: 'monthly',
+    usedPercent: 45,
+    resetsAt: end,
+  }));
+  const cliAgent = new GrokAgent({ configPath: agent.configPath, execCli });
+  await writeAuth({
+    [scope]: entry,
+    'cursor::session': { key: 'private-cursor-token' },
+  });
+  request.mockResolvedValue({ ok: false, status: 401 });
+  await cliAgent.refresh();
+  expect(cliAgent.error).toBeNull();
+  expect(cliAgent.usage.monthly).toMatchObject({ cycle: 'monthly', label: 'Monthly', percentUsed: 45 });
+});
