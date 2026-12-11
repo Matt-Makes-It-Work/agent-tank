@@ -77,7 +77,7 @@ class ClaudeAgent extends BaseAgent {
       }, (res) => {
         let data = '';
         res.on('data', (chunk) => { data += chunk; });
-        res.on('end', () => resolve({ statusCode: res.statusCode, body: data }));
+        res.on('end', () => resolve({ statusCode: res.statusCode, body: data, retryAfter: res.headers['retry-after'] }));
       });
       req.on('error', (err) => resolve({ statusCode: 0, body: err.message }));
       req.on('timeout', () => { req.destroy(); resolve({ statusCode: 0, body: 'timeout' }); });
@@ -115,6 +115,14 @@ class ClaudeAgent extends BaseAgent {
         }
         logger.agent(this.name, `API retry failed (${retry.statusCode})`);
       }
+      return null;
+    }
+
+    if (result.statusCode === 429) {
+      const retrySec = Number.parseInt(String(result.retryAfter || ''), 10);
+      const detail = Number.isFinite(retrySec) && retrySec > 0 ? ` (HTTP 429, retry after ${retrySec}s)` : ' (HTTP 429)';
+      this._lastApiRateLimitError = `Claude usage API rate limited${detail}`;
+      logger.agent(this.name, this._lastApiRateLimitError);
       return null;
     }
 
@@ -176,6 +184,7 @@ class ClaudeAgent extends BaseAgent {
    * Falls back to PTY if API fails
    */
   async runCommand() {
+    this._lastApiRateLimitError = null;
     if (this.useApi) {
       logger.agent(this.name, 'Attempting direct API fetch...');
       const apiResponse = await this._runWithApi();
@@ -183,13 +192,23 @@ class ClaudeAgent extends BaseAgent {
         this._apiResponse = apiResponse;
         return API_RESPONSE_SENTINEL;
       }
+      if (this._lastApiRateLimitError) {
+        const message = this._lastApiRateLimitError;
+        this._lastApiRateLimitError = null;
+        throw new Error(message);
+      }
       logger.agent(this.name, 'API fetch failed, falling back to PTY');
       // Reset minRefreshInterval to PTY default for fallback
       this.minRefreshInterval = 600;
     }
 
     // Fall back to PTY command execution
-    return super.runCommand();
+    const output = await super.runCommand();
+    const parsed = parsePtyOutput(this.stripAnsi(output));
+    if (!parsed.session && !parsed.weekly && !parsed.weeklyAll && !parsed.weeklyFable) {
+      throw new Error('Claude returned no usage data');
+    }
+    return output;
   }
 
   getTimeout() { return 30000; }
