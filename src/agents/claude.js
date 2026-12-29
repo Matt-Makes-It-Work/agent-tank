@@ -99,11 +99,15 @@ class ClaudeAgent extends BaseAgent {
     try {
       const parsed = JSON.parse(body);
       const code = parsed?.error?.details?.error_code || parsed?.error?.code;
-      if (code === 'oauth_scope_insufficient') return true;
+      if (code) {
+        return code === 'oauth_scope_insufficient';
+      }
+      const message = String(parsed?.error?.message || '');
+      return /does not meet scope requirement\b.*\buser:profile/i.test(message);
     } catch {
-      // Fall through to substring check
+      return body.includes('oauth_scope_insufficient')
+        || /does not meet scope requirement\b.*\buser:profile/i.test(body);
     }
-    return body.includes('oauth_scope_insufficient') || body.includes('user:profile');
   }
 
   /**
@@ -220,13 +224,13 @@ class ClaudeAgent extends BaseAgent {
     if (this._isInsufficientScopeError(result)) {
       logger.agent(this.name, 'OAuth token lacks user:profile scope; falling back to /v1/messages rate-limit headers');
       const msgResult = await this._fetchUsageFromMessagesHeaders(activeToken, timeout);
+      if (msgResult.statusCode === 429) {
+        this._throwRateLimitError(msgResult.retryAfter);
+      }
       const headerPayload = this._parseUnifiedRateLimitHeaders(msgResult.headers);
       if (headerPayload) {
         logger.agent(this.name, 'Unified rate-limit headers received from /v1/messages');
         return headerPayload;
-      }
-      if (msgResult.statusCode === 429) {
-        this._throwRateLimitError(msgResult.retryAfter);
       }
       logger.agent(this.name, `Messages header fallback failed with status ${msgResult.statusCode}`);
       return null;
