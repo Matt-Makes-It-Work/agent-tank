@@ -96,4 +96,65 @@ describe('ClaudeAgent HTTP 429 and empty PTY handling', () => {
       expect(agent.spawnProcess).not.toHaveBeenCalled();
     },
   );
+
+  test('falls back to /v1/messages unified rate-limit headers on 403 oauth_scope_insufficient', async () => {
+    const agent = new ClaudeAgent({ useApi: true });
+    jest.spyOn(agent, 'fetchMetadata').mockResolvedValue(null);
+    jest.spyOn(agent, '_getAuthToken').mockResolvedValue('setup-token');
+    jest.spyOn(agent, '_fetchUsageApi').mockResolvedValue({
+      statusCode: 403,
+      body: JSON.stringify({
+        type: 'error',
+        error: {
+          type: 'permission_error',
+          message: 'OAuth token does not meet scope requirement user:profile',
+          details: { error_code: 'oauth_scope_insufficient' },
+        },
+      }),
+    });
+    jest.spyOn(agent, '_fetchUsageFromMessagesHeaders').mockResolvedValue({
+      statusCode: 200,
+      headers: {
+        'anthropic-ratelimit-unified-5h-utilization': '0.12',
+        'anthropic-ratelimit-unified-5h-reset': '1798581600',
+        'anthropic-ratelimit-unified-7d-utilization': '0.03',
+        'anthropic-ratelimit-unified-7d-reset': '1798786800',
+      },
+      body: '{}',
+    });
+    const spawnSpy = jest.spyOn(agent, 'spawnProcess').mockImplementation(async () => {
+      throw new Error('PTY fallback should not run when messages headers succeed');
+    });
+
+    await agent.refresh();
+
+    expect(agent.error).toBeNull();
+    expect(agent.usage.session.percent).toBe(12);
+    expect(agent.usage.session.resetsAt).toBe(new Date(1798581600 * 1000).toISOString());
+    expect(agent.usage.weeklyAll.percent).toBe(3);
+    expect(agent.usage.weeklyAll.resetsAt).toBe(new Date(1798786800 * 1000).toISOString());
+    expect(spawnSpy).not.toHaveBeenCalled();
+  });
+
+  test('throws HTTP 429 without PTY when messages header fallback is rate limited without headers', async () => {
+    const agent = new ClaudeAgent({ useApi: true });
+    jest.spyOn(agent, 'fetchMetadata').mockResolvedValue(null);
+    jest.spyOn(agent, '_getAuthToken').mockResolvedValue('setup-token');
+    jest.spyOn(agent, '_fetchUsageApi').mockResolvedValue({
+      statusCode: 403,
+      body: '{"error":{"details":{"error_code":"oauth_scope_insufficient"}}}',
+    });
+    jest.spyOn(agent, '_fetchUsageFromMessagesHeaders').mockResolvedValue({
+      statusCode: 429,
+      headers: {},
+      body: '{}',
+      retryAfter: '120',
+    });
+    const spawnSpy = jest.spyOn(agent, 'spawnProcess');
+
+    await agent.refresh();
+
+    expect(agent.error).toBe('Claude usage API rate limited (HTTP 429, retry after 120s)');
+    expect(spawnSpy).not.toHaveBeenCalled();
+  });
 });
