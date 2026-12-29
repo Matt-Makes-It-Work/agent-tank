@@ -135,6 +135,13 @@ class ClaudeAgent extends BaseAgent {
     });
 
     return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+
       const req = https.request('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
@@ -147,17 +154,16 @@ class ClaudeAgent extends BaseAgent {
         },
         timeout,
       }, (res) => {
-        let data = '';
-        res.on('data', (chunk) => { data += chunk; });
-        res.on('end', () => resolve({
+        res.resume();
+        finish({
           statusCode: res.statusCode,
           headers: res.headers || {},
-          body: data,
-          retryAfter: res.headers['retry-after'],
-        }));
+          body: '',
+          retryAfter: res.headers?.['retry-after'],
+        });
       });
-      req.on('error', (err) => resolve({ statusCode: 0, headers: {}, body: err.message }));
-      req.on('timeout', () => { req.destroy(); resolve({ statusCode: 0, headers: {}, body: 'timeout' }); });
+      req.on('error', (err) => finish({ statusCode: 0, headers: {}, body: err.message }));
+      req.on('timeout', () => { req.destroy(); finish({ statusCode: 0, headers: {}, body: 'timeout' }); });
       req.end(payload);
     });
   }
@@ -175,10 +181,14 @@ class ClaudeAgent extends BaseAgent {
       const rawUtil = Number.parseFloat(headers[utilKey]);
       if (!Number.isFinite(rawUtil)) return null;
       const utilization = Math.min(100, Math.max(0, rawUtil * 100));
-      const resetEpoch = Number.parseInt(String(headers[resetKey] || ''), 10);
-      const resetsAt = Number.isFinite(resetEpoch) && resetEpoch > 0
-        ? new Date(resetEpoch * 1000).toISOString()
-        : null;
+      const resetEpoch = Number.parseInt(String(headers?.[resetKey] || ''), 10);
+      let resetsAt = null;
+      if (Number.isFinite(resetEpoch) && resetEpoch > 0) {
+        const d = new Date(resetEpoch * 1000);
+        if (Number.isFinite(d.getTime())) {
+          resetsAt = d.toISOString();
+        }
+      }
       return { utilization, resets_at: resetsAt };
     };
 
@@ -226,6 +236,10 @@ class ClaudeAgent extends BaseAgent {
       const msgResult = await this._fetchUsageFromMessagesHeaders(activeToken, timeout);
       if (msgResult.statusCode === 429) {
         this._throwRateLimitError(msgResult.retryAfter);
+      }
+      if (msgResult.statusCode !== 200) {
+        logger.agent(this.name, `Messages header fallback failed with status ${msgResult.statusCode}`);
+        return null;
       }
       const headerPayload = this._parseUnifiedRateLimitHeaders(msgResult.headers);
       if (headerPayload) {

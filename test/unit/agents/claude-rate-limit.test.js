@@ -195,6 +195,7 @@ describe('ClaudeAgent HTTP 429 and empty PTY handling', () => {
         if (chunk) reqBody += chunk;
         requests.push({ url, options, body: reqBody });
         const res = new EventEmitter();
+        res.resume = jest.fn();
         res.statusCode = url.includes('/api/oauth/usage') ? 403 : 200;
         res.headers = url.includes('/api/oauth/usage')
           ? {}
@@ -215,8 +216,10 @@ describe('ClaudeAgent HTTP 429 and empty PTY handling', () => {
 
     expect(requests).toHaveLength(2);
     expect(requests[0].url).toBe('https://api.anthropic.com/api/oauth/usage');
+    expect(requests[0].options.method).toBe('GET');
     expect(requests[0].options.headers['User-Agent']).toBe('claude-code/2.1.0');
     expect(requests[1].url).toBe('https://api.anthropic.com/v1/messages');
+    expect(requests[1].options.method).toBe('POST');
     expect(requests[1].options.headers['User-Agent']).toBe('claude-cli/2.1.0 (external, cli)');
     expect(JSON.parse(requests[1].body)).toEqual({
       model: 'claude-haiku-4-5-20251001',
@@ -224,5 +227,42 @@ describe('ClaudeAgent HTTP 429 and empty PTY handling', () => {
       messages: [{ role: 'user', content: 'hi' }],
     });
     expect(result.five_hour.utilization).toBe(5);
+  });
+
+  test('propagates 429 from /v1/messages headers even if response body never ends', async () => {
+    const https = require('node:https');
+    const { EventEmitter } = require('node:events');
+
+    jest.spyOn(https, 'request').mockImplementation((url, options, cb) => {
+      const req = new EventEmitter();
+      req.end = () => {
+        const res = new EventEmitter();
+        res.resume = jest.fn();
+        if (url.includes('/api/oauth/usage')) {
+          res.statusCode = 403;
+          res.headers = {};
+          cb(res);
+          res.emit('data', JSON.stringify({ error: { details: { error_code: 'oauth_scope_insufficient' } } }));
+          res.emit('end');
+        } else {
+          res.statusCode = 429;
+          res.headers = { 'retry-after': '90' };
+          cb(res);
+          // Intentionally never emit 'end' on the 429 response
+        }
+      };
+      req.destroy = () => {};
+      return req;
+    });
+
+    const agent = new ClaudeAgent({ useApi: true });
+    jest.spyOn(agent, 'fetchMetadata').mockResolvedValue(null);
+    jest.spyOn(agent, '_getAuthToken').mockResolvedValue('setup-token');
+    const spawnSpy = jest.spyOn(agent, 'spawnProcess');
+
+    await agent.refresh();
+
+    expect(agent.error).toBe('Claude usage API rate limited (HTTP 429, retry after 90s)');
+    expect(spawnSpy).not.toHaveBeenCalled();
   });
 });
