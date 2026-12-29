@@ -73,7 +73,7 @@ class ClaudeAgent extends BaseAgent {
           'Authorization': `Bearer ${token}`,
           'anthropic-beta': 'oauth-2025-04-20',
           'Content-Type': 'application/json',
-          'User-Agent': 'agent-tank/1.0',
+          'User-Agent': 'claude-code/2.1.0',
         },
         timeout,
       }, (res) => {
@@ -88,8 +88,124 @@ class ClaudeAgent extends BaseAgent {
   }
 
   /**
+   * Check whether a /api/oauth/usage failure is due to a token lacking user:profile scope
+   * (e.g. a `claude setup-token` with user:inference only).
+   * @param {{ statusCode?: number, body?: string }} result
+   * @returns {boolean}
+   */
+  _isInsufficientScopeError(result) {
+    if (result?.statusCode !== 403) return false;
+    const body = String(result.body || '');
+    try {
+      const parsed = JSON.parse(body);
+      const code = parsed?.error?.details?.error_code || parsed?.error?.code;
+      if (code) {
+        return code === 'oauth_scope_insufficient';
+      }
+      const message = String(parsed?.error?.message || '');
+      return /does not meet scope requirement\b.*\buser:profile/i.test(message);
+    } catch {
+      return body.includes('oauth_scope_insufficient')
+        || /does not meet scope requirement\b.*\buser:profile/i.test(body);
+    }
+  }
+
+  /**
+   * Throw a formatted HTTP 429 rate-limit error so callers skip PTY fallback.
+   * @param {string|undefined} retryAfter
+   */
+  _throwRateLimitError(retryAfter) {
+    const retrySec = Number.parseInt(String(retryAfter || ''), 10);
+    const detail = Number.isFinite(retrySec) && retrySec > 0 ? ` (HTTP 429, retry after ${retrySec}s)` : ' (HTTP 429)';
+    throw new Error(`Claude usage API rate limited${detail}`);
+  }
+
+  /**
+   * Fallback probe against POST /v1/messages to read unified rate-limit response headers
+   * for inference-only OAuth tokens (e.g. `claude setup-token`).
+   * @param {string} token - OAuth access token
+   * @param {number} timeout - Request timeout in milliseconds
+   * @returns {Promise<{ statusCode: number, headers: Object, body: string, retryAfter?: string }>}
+   */
+  _fetchUsageFromMessagesHeaders(token, timeout) {
+    const payload = JSON.stringify({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 1,
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+
+      const req = https.request('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'anthropic-version': '2023-06-01',
+          'anthropic-beta': 'oauth-2025-04-20',
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+          'User-Agent': 'claude-cli/2.1.0 (external, cli)',
+        },
+        timeout,
+      }, (res) => {
+        res.resume();
+        finish({
+          statusCode: res.statusCode,
+          headers: res.headers || {},
+          body: '',
+          retryAfter: res.headers?.['retry-after'],
+        });
+      });
+      req.on('error', (err) => finish({ statusCode: 0, headers: {}, body: err.message }));
+      req.on('timeout', () => { req.destroy(); finish({ statusCode: 0, headers: {}, body: 'timeout' }); });
+      req.end(payload);
+    });
+  }
+
+  /**
+   * Convert Anthropic unified rate-limit headers into the /api/oauth/usage schema
+   * expected by normalizeOAuthResponse.
+   * @param {Object} headers - Lowercased HTTP response headers
+   * @returns {Object|null}
+   */
+  _parseUnifiedRateLimitHeaders(headers) {
+    if (!headers || typeof headers !== 'object') return null;
+
+    const parseWindow = (utilKey, resetKey) => {
+      const rawUtil = Number.parseFloat(headers[utilKey]);
+      if (!Number.isFinite(rawUtil)) return null;
+      const utilization = Math.min(100, Math.max(0, rawUtil * 100));
+      const resetEpoch = Number.parseInt(String(headers?.[resetKey] || ''), 10);
+      let resetsAt = null;
+      if (Number.isFinite(resetEpoch) && resetEpoch > 0) {
+        const d = new Date(resetEpoch * 1000);
+        if (Number.isFinite(d.getTime())) {
+          resetsAt = d.toISOString();
+        }
+      }
+      return { utilization, resets_at: resetsAt };
+    };
+
+    const fiveHour = parseWindow('anthropic-ratelimit-unified-5h-utilization', 'anthropic-ratelimit-unified-5h-reset');
+    const sevenDay = parseWindow('anthropic-ratelimit-unified-7d-utilization', 'anthropic-ratelimit-unified-7d-reset');
+    if (!fiveHour && !sevenDay) return null;
+
+    const payload = {};
+    if (fiveHour) payload.five_hour = fiveHour;
+    if (sevenDay) payload.seven_day = sevenDay;
+    return payload;
+  }
+
+  /**
    * Fetch usage data directly from the Anthropic OAuth usage API.
    * On 401, attempts a token refresh and retries once.
+   * On 403 oauth_scope_insufficient (setup-token), falls back to /v1/messages headers.
    * @param {number} timeout - Request timeout in milliseconds
    * @returns {Promise<Object|null>} The API response or null for a recoverable failure
    * @throws {Error} On HTTP 429; the PTY would repeat the rate-limited request.
@@ -101,22 +217,41 @@ class ClaudeAgent extends BaseAgent {
       return null;
     }
 
-    let result = await this._fetchUsageApi(token, timeout);
+    let activeToken = token;
+    let result = await this._fetchUsageApi(activeToken, timeout);
     if (result.statusCode === 401) {
       logger.agent(this.name, 'API returned 401, attempting token refresh...');
       const refreshedToken = await this._refreshAndGetToken();
       if (!refreshedToken) return null;
-      result = await this._fetchUsageApi(refreshedToken, timeout);
+      activeToken = refreshedToken;
+      result = await this._fetchUsageApi(activeToken, timeout);
     }
 
     if (result.statusCode === 200) {
       return this._parseUsageResponse(result.body);
     }
 
+    if (this._isInsufficientScopeError(result)) {
+      logger.agent(this.name, 'OAuth token lacks user:profile scope; falling back to /v1/messages rate-limit headers');
+      const msgResult = await this._fetchUsageFromMessagesHeaders(activeToken, timeout);
+      if (msgResult.statusCode === 429) {
+        this._throwRateLimitError(msgResult.retryAfter);
+      }
+      if (msgResult.statusCode !== 200) {
+        logger.agent(this.name, `Messages header fallback failed with status ${msgResult.statusCode}`);
+        return null;
+      }
+      const headerPayload = this._parseUnifiedRateLimitHeaders(msgResult.headers);
+      if (headerPayload) {
+        logger.agent(this.name, 'Unified rate-limit headers received from /v1/messages');
+        return headerPayload;
+      }
+      logger.agent(this.name, `Messages header fallback failed with status ${msgResult.statusCode}`);
+      return null;
+    }
+
     if (result.statusCode === 429) {
-      const retrySec = Number.parseInt(String(result.retryAfter || ''), 10);
-      const detail = Number.isFinite(retrySec) && retrySec > 0 ? ` (HTTP 429, retry after ${retrySec}s)` : ' (HTTP 429)';
-      throw new Error(`Claude usage API rate limited${detail}`);
+      this._throwRateLimitError(result.retryAfter);
     }
 
     if (result.statusCode === 0) {
